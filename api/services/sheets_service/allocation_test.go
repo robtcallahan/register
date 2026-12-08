@@ -7,66 +7,6 @@ import (
 	"register/pkg/models"
 )
 
-func TestAllocationFor(t *testing.T) {
-	tests := []struct {
-		name      string
-		entry     *BudgetEntry
-		frequency string
-		want      float64
-	}{
-		{
-			name:      "weekly frequency returns weekly amount",
-			entry:     &BudgetEntry{Category: "Grocery", BiWeekly: 240.00, Monthly: 520.00},
-			frequency: "biweekly",
-			want:      240.00,
-		},
-		{
-			name:      "monthly frequency returns monthly amount",
-			entry:     &BudgetEntry{Category: "Rent", BiWeekly: 0, Monthly: 1400.00},
-			frequency: "monthly",
-			want:      1400.00,
-		},
-		{
-			name:      "frequency is case-insensitive",
-			entry:     &BudgetEntry{Category: "Grocery", BiWeekly: 240.00, Monthly: 520.00},
-			frequency: "BIWEEKLY",
-			want:      240.00,
-		},
-		{
-			name:      "unknown frequency returns zero",
-			entry:     &BudgetEntry{Category: "Grocery", BiWeekly: 240.00, Monthly: 520.00},
-			frequency: "bimonthly",
-			want:      0,
-		},
-		{
-			name:      "empty frequency returns zero",
-			entry:     &BudgetEntry{Category: "Grocery", BiWeekly: 240.00, Monthly: 520.00},
-			frequency: "",
-			want:      0,
-		},
-		{
-			name:      "nil entry returns zero",
-			entry:     nil,
-			frequency: "weekly",
-			want:      0,
-		},
-		{
-			name:      "zero amounts return zero",
-			entry:     &BudgetEntry{Category: "Extra", Weekly: 0, Monthly: 0},
-			frequency: "weekly",
-			want:      0,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := allocationFor(tt.entry, tt.frequency); got != tt.want {
-				t.Errorf("allocationFor() = %v, want %v", got, tt.want)
-			}
-		})
-	}
-}
-
 func TestIsIncomeName(t *testing.T) {
 	sources := []config.IncomeSource{
 		{Name: "Taylor House", Frequency: "weekly"},
@@ -94,23 +34,6 @@ func TestIsIncomeName(t *testing.T) {
 	}
 }
 
-func TestIncomeFrequency(t *testing.T) {
-	sources := []config.IncomeSource{
-		{Name: "Taylor House", Frequency: "weekly"},
-		{Name: "Social Security", Frequency: "monthly"},
-	}
-
-	if got := incomeFrequency("Taylor House", sources); got != "weekly" {
-		t.Errorf("incomeFrequency(Taylor House) = %q, want %q", got, "weekly")
-	}
-	if got := incomeFrequency("Social Security", sources); got != "monthly" {
-		t.Errorf("incomeFrequency(Social Security) = %q, want %q", got, "monthly")
-	}
-	if got := incomeFrequency("TARGET", sources); got != "" {
-		t.Errorf("incomeFrequency(TARGET) = %q, want empty", got)
-	}
-}
-
 func TestAddSalaryCells_GappedColumns(t *testing.T) {
 	// Columns with a gap in ColumnIndex: the gap should produce an empty
 	// cell, not shift subsequent amounts left.
@@ -121,9 +44,27 @@ func TestAddSalaryCells_GappedColumns(t *testing.T) {
 	}
 
 	categoriesMap := map[string]*BudgetEntry{
-		"Grocery": {Category: "Grocery", Weekly: 120.00, Monthly: 520.00},
-		"Rent":    {Category: "Rent", Weekly: 0, Monthly: 1400.00},
-		"Gas":     {Category: "Gas", Weekly: 50.00, Monthly: 217.00},
+		"Grocery": {
+			Category: "Grocery",
+			Allocations: map[string]float64{
+				"Bi-Weekly":       120.00,
+				"Social Security": 520.00,
+			},
+		},
+		"Rent": {
+			Category: "Rent",
+			Allocations: map[string]float64{
+				"Bi-Weekly":       0,
+				"Social Security": 1400.00,
+			},
+		},
+		"Gas": {
+			Category: "Gas",
+			Allocations: map[string]float64{
+				"Bi-Weekly":       50.00,
+				"Social Security": 217.00,
+			},
+		},
 	}
 
 	rb := &RowBuilder{
@@ -141,7 +82,7 @@ func TestAddSalaryCells_GappedColumns(t *testing.T) {
 	// - nextIndex=12, col=13: fill 12 with zero (1 cell, the gap), then Rent at 13
 	// - nextIndex=14, col=14: Gas at 14
 	// Total: 3 + 1 + 1 + 1 + 1 = 7 cells
-	got := rb.addSalaryCells(nil, totalsFormulas, "weekly")
+	got := rb.addSalaryCells(nil, totalsFormulas, "Bi-Weekly")
 
 	// 3 filler (8,9,10) + Grocery(11) + 1 filler (12, gap) + Rent(13) + Gas(14) = 7
 	if len(got) != 7 {

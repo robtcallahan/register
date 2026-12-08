@@ -151,8 +151,9 @@ func Test_budgetService_NewBudgetSheet(t *testing.T) {
 
 func Test_budgetService_CheckBudgetLayout(t *testing.T) {
 	sheet := BudgetSheet{
-		TabName:     BudgetTabName,
-		SheetCoords: SheetCoords{EndColumnName: "J"},
+		TabName:       BudgetTabName,
+		SheetCoords:   SheetCoords{EndColumnName: "J"},
+		IncomeColumns: []string{"Bi-Weekly", "Monthly"},
 	}
 	tests := []struct {
 		name    string
@@ -252,8 +253,13 @@ func Test_budgetService_BudgetRowFor(t *testing.T) {
 
 func Test_budgetService_BudgetEntryFor(t *testing.T) {
 	sheet := BudgetSheet{
-		TabName:     BudgetTabName,
-		SheetCoords: SheetCoords{StartRow: 3, EndRow: 63, EndColumnName: "J"},
+		TabName: BudgetTabName,
+		SheetCoords: SheetCoords{
+			StartRow:      3,
+			EndRow:        63,
+			EndColumnName: "J",
+		},
+		IncomeColumns: []string{"Weekly", "Bi-Weekly", "Monthly"},
 	}
 	header := []any{"", "Weekly", "Bi-Weekly", "Monthly"}
 	setStubs := func(columnA, row [][]any) {
@@ -279,8 +285,14 @@ func Test_budgetService_BudgetEntryFor(t *testing.T) {
 		if !ok || got == nil {
 			t.Fatalf("BudgetEntryFor() = (nil, %v), want entry", ok)
 		}
-		if got.Category != "Grocery" || got.Weekly != 120 || got.BiWeekly != 240 || got.Monthly != 520 {
-			t.Errorf("BudgetEntryFor() = %+v, want Grocery 120/240/520", got)
+		if got.Category != "Grocery" ||
+			got.Allocations["Weekly"] != 120 ||
+			got.Allocations["Bi-Weekly"] != 240 ||
+			got.Allocations["Monthly"] != 520 {
+			t.Errorf(
+				"BudgetEntryFor() = %+v, want Grocery 120/240/520",
+				got,
+			)
 		}
 	})
 	t.Run("not found", func(t *testing.T) {
@@ -696,5 +708,134 @@ func Test_budgetService_moveBudgetRow(t *testing.T) {
 	}
 	if err := bs.moveBudgetRow(sheet, 4, 2); err != nil {
 		t.Errorf("moveBudgetRow() error = %v, want nil", err)
+	}
+}
+
+func Test_budgetService_IncomeColumnValidation(t *testing.T) {
+	tests := []struct {
+		name    string
+		sources []config.IncomeSource
+		wantErr string
+	}{
+		{
+			name: "empty budget column",
+			sources: []config.IncomeSource{
+				{Name: "Alcatel", BudgetColumn: ""},
+			},
+			wantErr: `income source "Alcatel" has no budget column`,
+		},
+		{
+			name: "whitespace-only budget column",
+			sources: []config.IncomeSource{
+				{Name: "Alcatel", BudgetColumn: "   "},
+			},
+			wantErr: `income source "Alcatel" has no budget column`,
+		},
+		{
+			name: "duplicate budget column",
+			sources: []config.IncomeSource{
+				{Name: "Alcatel", BudgetColumn: "Monthly"},
+				{Name: "HRB Systems", BudgetColumn: "Monthly"},
+			},
+			wantErr: `duplicate income budget column "Monthly"`,
+		},
+		{
+			name: "duplicate after trimming whitespace",
+			sources: []config.IncomeSource{
+				{Name: "Alcatel", BudgetColumn: "Monthly"},
+				{Name: "HRB Systems", BudgetColumn: " Monthly "},
+			},
+			wantErr: `duplicate income budget column "Monthly"`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := config.Config{
+				BudgetStartRow: 3,
+				BudgetEndRow:   63,
+				IncomeSources:  tt.sources,
+			}
+
+			stub := &stubSheetsProvider{
+				spreadsheet: &sheets_provider.Spreadsheet{
+					Title:       BudgetTabName,
+					SheetID:     123,
+					RowCount:    100,
+					ColumnCount: 10,
+				},
+				getValuesFunc: func(string) ([][]any, error) {
+					return [][]any{
+						{"Categories", "Bi-Weekly", "Monthly"},
+					}, nil
+				},
+			}
+
+			svc := NewBudgetService(stub)
+
+			_, err := svc.NewBudgetSheet(cfg)
+
+			if err == nil ||
+				!strings.Contains(err.Error(), tt.wantErr) {
+				t.Errorf(
+					"NewBudgetSheet() error = %v, want %q",
+					err, tt.wantErr,
+				)
+			}
+		})
+	}
+}
+
+func Test_ExtendBudgetTotalsFormulas_DynamicWidth(t *testing.T) {
+	sheet := BudgetSheet{
+		TabName: BudgetTabName,
+		SheetCoords: SheetCoords{
+			EndColumnName: "I",
+		},
+	}
+
+	stub := &stubSheetsProvider{
+		getFormula: [][]any{
+			{
+				"Discretionary",
+				"=SUM(B3:B9)",
+				"=SUM(C3:C9)",
+				"=SUM(D3:D9)",
+				"=SUM(E3:E9)",
+				"=SUM(F3:F9)",
+				"=SUM(G3:G9)",
+				"=SUM(H3:H9)",
+				"=SUM(I3:I9)",
+			},
+		},
+	}
+
+	svc := NewBudgetService(stub)
+
+	if err := svc.ExtendBudgetTotalsFormulas(sheet, 11); err != nil {
+		t.Fatalf("ExtendBudgetTotalsFormulas() error = %v", err)
+	}
+
+	want := []string{
+		"Budget!B11",
+		"Budget!C11",
+		"Budget!D11",
+		"Budget!E11",
+		"Budget!F11",
+		"Budget!G11",
+		"Budget!H11",
+		"Budget!I11",
+	}
+
+	if !reflect.DeepEqual(stub.updateRanges, want) {
+		t.Errorf("update ranges = %v, want %v",
+			stub.updateRanges, want)
+	}
+
+	wantFormulaRanges := []string{"Budget!A11:I11"}
+
+	if !reflect.DeepEqual(stub.getFormulaRanges, wantFormulaRanges) {
+		t.Errorf("formula ranges = %v, want %v",
+			stub.getFormulaRanges, wantFormulaRanges)
 	}
 }

@@ -28,6 +28,7 @@ type stubSheetsProvider struct {
 	updateValues       []*sheets.ValueRange
 	clearValuesErr     error
 	clearValuesCalls   []string
+	getFormulaRanges   []string
 }
 
 func (s *stubSheetsProvider) GetValues(range_ string) ([][]any, error) {
@@ -45,6 +46,7 @@ func (s *stubSheetsProvider) GetValues(range_ string) ([][]any, error) {
 }
 
 func (s *stubSheetsProvider) GetFormula(range_ string) ([][]any, error) {
+	s.getFormulaRanges = append(s.getFormulaRanges, range_)
 	return s.getFormula, s.getFormulaErr
 }
 

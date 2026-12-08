@@ -62,25 +62,6 @@ func (ss *RegisterService) getGridCoordinate(registerSheet RegisterSheet) *sheet
 	}
 }
 
-// allocationFor returns a category's budgeted amount at the income source's
-// cadence: "weekly" deposits allocate the Weekly amounts, "monthly" the
-// Monthly ones. Any other frequency allocates nothing (visible zeros), so a
-// misconfigured frequency is obvious rather than quietly wrong.
-func allocationFor(entry *BudgetEntry, frequency string) float64 {
-	if entry == nil {
-		return 0
-	}
-	switch strings.ToLower(frequency) {
-	case "weekly":
-		return entry.Weekly
-	case "biweekly":
-		return entry.BiWeekly
-	case "monthly":
-		return entry.Monthly
-	}
-	return 0
-}
-
 func addDeposit(amount float64, bgColor string, cells []*sheets.CellData) []*sheets.CellData {
 	cells = append(cells, mkCellDataString("", "left", bgColor, false))
 	cells = append(cells, mkCellDataDollars(amount, "right", bgColor, false))

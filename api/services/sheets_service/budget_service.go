@@ -13,14 +13,11 @@ import (
 	"google.golang.org/api/sheets/v4"
 )
 
-// BudgetEntry is one category row of the Budget tab: the raw allocation at
-// each of the two cadences Rob gets paid on. (The Yearly column on the sheet
-// is display-only; the app never reads it.)
+// BudgetEntry represents a category and its allocation
+// amounts by income source's Budget column.
 type BudgetEntry struct {
-	Category string
-	Weekly   float64
-	BiWeekly float64
-	Monthly  float64
+	Category    string
+	Allocations map[string]float64
 }
 
 type BudgetSheet struct {
@@ -29,10 +26,45 @@ type BudgetSheet struct {
 	SheetCoords   SheetCoords
 	BudgetEntries []*BudgetEntry
 	CategoriesMap map[string]*BudgetEntry
+	IncomeColumns []string
 }
 
 func (bs *BudgetService) NewBudgetSheet(cfg config.Config) (*BudgetSheet, error) {
-	return bs.newBudgetSheet(cfg, BudgetTabName, cfg.BudgetEndRow)
+	budgetSheet, err := bs.newBudgetSheet(
+		cfg, BudgetTabName, cfg.BudgetEndRow,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	seen := make(map[string]bool)
+
+	for _, source := range cfg.IncomeSources {
+		column := strings.TrimSpace(source.BudgetColumn)
+
+		if column == "" {
+			return nil, fmt.Errorf(
+				"income source %q has no budget column",
+				source.Name,
+			)
+		}
+
+		if seen[column] {
+			return nil, fmt.Errorf(
+				"duplicate income budget column %q",
+				column,
+			)
+		}
+
+		seen[column] = true
+
+		budgetSheet.IncomeColumns = append(
+			budgetSheet.IncomeColumns,
+			column,
+		)
+	}
+
+	return budgetSheet, nil
 }
 
 // NewBudgetSheetForTab builds a BudgetSheet for a tab that shares the
@@ -103,6 +135,7 @@ func (bs *BudgetService) ReadHousingSheet(tabName string, cfg config.Config) ([]
 	if err != nil {
 		return nil, err
 	}
+	sheet.IncomeColumns = []string{"Monthly"}
 	sheet, err = bs.ReadBudgetSheet(sheet)
 	if err != nil {
 		return nil, err
@@ -116,7 +149,10 @@ func (bs *BudgetService) ReadHousingSheet(tabName string, cfg config.Config) ([]
 		if isIncomeName(entry.Category, cfg.IncomeSources) {
 			continue
 		}
-		housing = append(housing, HousingCategory{Name: entry.Category, Monthly: entry.Monthly})
+		housing = append(housing, HousingCategory{
+			Name:    entry.Category,
+			Monthly: entry.Allocations["Monthly"],
+		})
 	}
 	return housing, nil
 }
@@ -150,23 +186,21 @@ func (bs *BudgetService) ReadBudgetSheet(budgetSheet *BudgetSheet) (*BudgetSheet
 		return nil, err
 	}
 	// Fail fast: the columns we read must exist under their expected headers.
-	if _, err := decoder.require("Weekly"); err != nil {
-		return nil, err
+	for _, column := range budgetSheet.IncomeColumns {
+		if _, err := decoder.require(column); err != nil {
+			return nil, fmt.Errorf(
+				"invalid budget income column %q: %w",
+				column, err,
+			)
+		}
 	}
-	if _, err := decoder.require("Bi-Weekly"); err != nil {
-		return nil, err
-	}
-	if _, err := decoder.require("Monthly"); err != nil {
-		return nil, err
-	}
-
 	var entries []*BudgetEntry
 	var categoriesMap = make(map[string]*BudgetEntry)
 	for _, values := range values {
 		if bs.isEmptyBudgetRow(values) {
 			continue
 		}
-		entry, err := bs.populateBudgetEntry(decoder, values)
+		entry, err := bs.populateBudgetEntry(decoder, values, budgetSheet.IncomeColumns)
 		if err != nil {
 			return nil, err
 		}
@@ -195,9 +229,8 @@ func (bs *BudgetService) CheckBudgetLayout(budgetSheet BudgetSheet) ([]BudgetChe
 		return nil, fmt.Errorf("could not read budget headers: %w", err)
 	}
 
-	// Required headers for the current code.
-	required := []string{"Bi-Weekly", "Monthly"}
-	for _, h := range required {
+	// Validate the configured income allocation columns.
+	for _, h := range budgetSheet.IncomeColumns {
 		if _, err := decoder.require(h); err != nil {
 			results = append(results, BudgetCheckResult{
 				Ok:      false,
@@ -222,26 +255,33 @@ func (bs *BudgetService) getBudgetCategory(values []any) string {
 	return fmt.Sprintf("%s", values[0])
 }
 
-func (bs *BudgetService) populateBudgetEntry(decoder *rowDecoder, values []any) (*BudgetEntry, error) {
-	// The category column is A-anchored (index 0); Weekly/Monthly come from
-	// the header row, so a moved or renamed column is a loud error.
-	weekly, err := readDollarsValue(decoder.cell(values, "Weekly"))
-	if err != nil {
-		return nil, err
+func (bs *BudgetService) populateBudgetEntry(
+	decoder *rowDecoder,
+	values []any,
+	incomeColumns []string,
+) (*BudgetEntry, error) {
+	category := bs.getBudgetCategory(values)
+	allocations := make(map[string]float64, len(incomeColumns))
+
+	for _, column := range incomeColumns {
+		if _, err := decoder.require(column); err != nil {
+			return nil, err
+		}
+
+		amount, err := readDollarsValue(decoder.cell(values, column))
+		if err != nil {
+			return nil, fmt.Errorf(
+				"reading allocation for category %q, column %q: %w",
+				category, column, err,
+			)
+		}
+
+		allocations[column] = amount
 	}
-	biweekly, err := readDollarsValue(decoder.cell(values, "Bi-Weekly"))
-	if err != nil {
-		return nil, err
-	}
-	monthly, err := readDollarsValue(decoder.cell(values, "Monthly"))
-	if err != nil {
-		return nil, err
-	}
+
 	return &BudgetEntry{
-		Category: bs.getBudgetCategory(values),
-		Weekly:   weekly,
-		BiWeekly: biweekly,
-		Monthly:  monthly,
+		Category:    category,
+		Allocations: allocations,
 	}, nil
 }
 
@@ -337,7 +377,7 @@ func (bs *BudgetService) BudgetEntryFor(budgetSheet BudgetSheet, name string) (*
 	if err != nil {
 		return nil, false, err
 	}
-	entry, err := bs.populateBudgetEntry(decoder, values[0])
+	entry, err := bs.populateBudgetEntry(decoder, values[0], budgetSheet.IncomeColumns)
 	if err != nil {
 		return nil, false, err
 	}
@@ -419,7 +459,13 @@ func (bs *BudgetService) InsertBudgetCategory(budgetSheet BudgetSheet, name, col
 // the new row (totalsRow - 1) — Sheets does not widen a range for a row inserted
 // immediately above its formula.
 func (bs *BudgetService) ExtendBudgetTotalsFormulas(budgetSheet BudgetSheet, totalsRow int) error {
-	frng := fmt.Sprintf("%s!A%d:G%d", budgetSheet.TabName, totalsRow, totalsRow)
+	//frng := fmt.Sprintf("%s!A%d:G%d", budgetSheet.TabName, totalsRow, totalsRow)
+	frng := fmt.Sprintf("%s!A%d:%s%d",
+		budgetSheet.TabName,
+		totalsRow,
+		budgetSheet.SheetCoords.EndColumnName,
+		totalsRow,
+	)
 	values, err := bs.Provider.GetFormula(frng)
 	if err != nil {
 		return fmt.Errorf("could not read budget totals row: %w", err)
