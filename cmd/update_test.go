@@ -346,9 +346,10 @@ func TestPrintTransactions(t *testing.T) {
 			Date: "2026-11-01", Name: "Acme", CreditPurchase: 12.34,
 		}},
 	}
+	columns := []models.Column{{ID: 11, Name: "Grocery", ColumnIndex: 11}}
 
 	out := captureStdout(t, func() {
-		printTransactions(trans, pending, corrections)
+		printTransactions(trans, pending, corrections, columns)
 	})
 	// printTransactions no longer prints Transaction ID / Key — each row
 	// is identified by its amount.
@@ -361,10 +362,11 @@ func TestPrintTransactions(t *testing.T) {
 			t.Errorf("output missing %q:\n%s", want, out)
 		}
 	}
+	columns = []models.Column{{ID: 11, Name: "Grocery", ColumnIndex: 11}}
 
 	// Nothing to print: only the leading blank line.
 	out = captureStdout(t, func() {
-		printTransactions(nil, nil, nil)
+		printTransactions(nil, nil, nil, columns)
 	})
 	if out != "\n" {
 		t.Errorf("empty printTransactions output = %q, want %q", out, "\n")
