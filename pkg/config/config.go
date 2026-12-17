@@ -78,6 +78,7 @@ type IncomeSource struct {
 	MatchPattern string `json:"match_pattern"` // bank-name pattern to recognize the deposit
 	MatchType    string `json:"match_type"`    // "exact" | "substring" | "regex" ("" = substring)
 	Frequency    string `json:"frequency"`     // "weekly" | "biweekly" | "monthly"
+	BudgetColumn string `json:"budget_column"` // necessary since changing from bi-weekly/monthly to income sources
 }
 
 // ReadConfig ...

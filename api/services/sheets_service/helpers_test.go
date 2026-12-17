@@ -2386,11 +2386,25 @@ func Test_addSalaryCells(t *testing.T) {
 		{Name: "Rent", ColumnIndex: 13, Color: models.ColorBlue}, // gap at 12
 	}
 	categoriesMap := map[string]*BudgetEntry{
-		"Grocery": {Category: "Grocery", Weekly: 120.00, Monthly: 520.00},
-		"Rent":    {Category: "Rent", Weekly: 0, Monthly: 1400.00},
+		"Grocery": {
+			Category: "Grocery",
+			Allocations: map[string]float64{
+				"Bi-Weekly":       120,
+				"Social Security": 520,
+			},
+		},
+		"Rent": {
+			Category: "Rent",
+			Allocations: map[string]float64{
+				"Bi-Weekly":       0,
+				"Social Security": 1400,
+			},
+		},
 	}
 	rb := &RowBuilder{Columns: columns, CategoriesMap: categoriesMap}
-	got := rb.addSalaryCells(nil, []string{"", "", ""}, "weekly")
+	got := rb.addSalaryCells(
+		nil, []string{"", "", ""}, "Bi-Weekly",
+	)
 	// 3 filler (8,9,10) + Grocery(11) + 1 filler (12, gap) + Rent(13) = 6
 	if len(got) != 6 {
 		t.Errorf("addSalaryCells() produced %d cells, want 6", len(got))

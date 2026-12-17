@@ -3,6 +3,7 @@ package sheets_service
 import (
 	"register/pkg/config"
 	"register/pkg/models"
+	"strings"
 
 	"google.golang.org/api/sheets/v4"
 )
@@ -40,7 +41,11 @@ func (rb *RowBuilder) populateCells(transactions []*models.Transaction) ([]*shee
 			return nil, err
 		}
 		if isIncomeName(trans.Name, rb.IncomeSources) {
-			cells = rb.addSalaryCells(cells, totalsFormulas, incomeFrequency(trans.Name, rb.IncomeSources))
+			cells = rb.addSalaryCells(
+				cells,
+				totalsFormulas,
+				incomeBudgetColumn(trans.Name, rb.IncomeSources),
+			)
 		} else {
 			cells = addCategoryCells(cells, trans, rb.Columns, rb.TransNameToColName, totalsFormulas)
 		}
@@ -71,7 +76,11 @@ func (rb *RowBuilder) makeNoteRow(note string) *sheets.RowData {
 	}
 }
 
-func (rb *RowBuilder) addSalaryCells(cells []*sheets.CellData, totalsFormulas []string, frequency string) []*sheets.CellData {
+func (rb *RowBuilder) addSalaryCells(
+	cells []*sheets.CellData,
+	totalsFormulas []string,
+	budgetColumn string,
+) []*sheets.CellData {
 	// Same placement rule as addCategoryCells: cells are positioned by each
 	// column's own ColumnIndex, so a gap in the columns table leaves an empty
 	// cell instead of shifting the amounts after it.
@@ -91,8 +100,8 @@ func (rb *RowBuilder) addSalaryCells(cells []*sheets.CellData, totalsFormulas []
 			// first 3 columns are Register, Cleared & Delta. We copied the cell formulas above and are pasting here
 			cells = append(cells, mkCellDataFormula(totalsFormulas[i], "right", col.Color, false))
 		} else if isBudgetColumn(col.Name) && entry != nil {
-			// enter the budgeted amount for this cadence in this category column
-			cells = append(cells, mkCellDataDollars(allocationFor(entry, frequency), "left", col.Color, true))
+			// Enter the budgeted amount for this income source.
+			cells = append(cells, mkCellDataDollars(entry.Allocations[budgetColumn], "left", col.Color, true))
 		} else {
 			// this cell doesn't apply. Just create an empty (opaque) cell.
 			cells = append(cells, mkCellDataDollars(0.00, "left", col.Color, true))
@@ -113,10 +122,10 @@ func isIncomeName(name string, sources []config.IncomeSource) bool {
 	return false
 }
 
-func incomeFrequency(name string, sources []config.IncomeSource) string {
+func incomeBudgetColumn(name string, sources []config.IncomeSource) string {
 	for _, src := range sources {
 		if src.Name == name {
-			return src.Frequency
+			return strings.TrimSpace(src.BudgetColumn)
 		}
 	}
 	return ""

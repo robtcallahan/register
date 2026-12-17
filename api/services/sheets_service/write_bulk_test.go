@@ -112,11 +112,15 @@ func Test_addSalaryCells_UnbudgetedAndFixedBlock(t *testing.T) {
 				{Name: "Grocery", ColumnIndex: 11, Color: models.ColorBlue},
 			},
 			CategoriesMap: map[string]*BudgetEntry{
-				"Grocery": {Category: "Grocery", Weekly: 120.00, Monthly: 520.00},
-			},
-		}
-		got := rb.addSalaryCells(nil, []string{"", "", ""}, "weekly")
-		// 3 gap fillers (8, 9, 10) + Grocery = 4 cells.
+				"Grocery": {
+					Category: "Grocery",
+					Allocations: map[string]float64{
+						"Bi-Weekly":       120.00,
+						"Social Security": 520.00,
+					},
+				},
+			}}
+		got := rb.addSalaryCells(nil, []string{"", "", ""}, "Bi-Weekly") // 3 gap fillers (8, 9, 10) + Grocery = 4 cells.
 		if len(got) != 4 {
 			t.Fatalf("addSalaryCells() produced %d cells, want 4", len(got))
 		}
@@ -131,7 +135,7 @@ func Test_addSalaryCells_UnbudgetedAndFixedBlock(t *testing.T) {
 			},
 			CategoriesMap: map[string]*BudgetEntry{},
 		}
-		got := rb.addSalaryCells(nil, []string{"", "", ""}, "weekly")
+		got := rb.addSalaryCells(nil, []string{"", "", ""}, "Bi-Weekly")
 		if len(got) != 4 {
 			t.Fatalf("addSalaryCells() produced %d cells, want 4", len(got))
 		}
@@ -149,7 +153,7 @@ func Test_addSalaryCells_UnbudgetedAndFixedBlock(t *testing.T) {
 			},
 			CategoriesMap: map[string]*BudgetEntry{},
 		}
-		got := rb.addSalaryCells(nil, []string{"", "", ""}, "weekly")
+		got := rb.addSalaryCells(nil, []string{"", "", ""}, "Bi-Weekly")
 		if len(got) != 4 {
 			t.Fatalf("addSalaryCells() produced %d cells, want 4", len(got))
 		}

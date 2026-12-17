@@ -112,7 +112,7 @@ func update() error {
 		return nil
 	}
 
-	printTransactions(transactions, pending, dateCorrections)
+	printTransactions(transactions, pending, dateCorrections, columns)
 
 	if !options.DryRun {
 		transactions, err = gatherTransactionInfo(reader, bankClient, queryRepo, transactions)
@@ -260,6 +260,18 @@ func categoryColumns(columns []models.Column) []models.Column {
 	return filtered
 }
 
+// categoriesIndexToName creates an array of column IDs to column names for easy lookup in printing
+func categoriesIndexToName(columns []models.Column) []string {
+	lookup := make([]string, 200)
+	for _, col := range columns {
+		if !col.IsCategory() {
+			continue
+		}
+		lookup[col.ColumnIndex] = col.Name
+	}
+	return lookup
+}
+
 // getTransactionNotes asks the user for a note to enter into the Register spreadsheet
 // for the transaction if it is either a check for an Amazon purchase which would
 // describe what the user bought.
@@ -380,7 +392,11 @@ func readInt(reader *bufio.Reader, prompt string) (int, error) {
 	return i, nil
 }
 
-func printTransactions(newTrans []*models.Transaction, pendingTrans []*models.Transaction, dateCorrections []*update_service.DateCorrection) {
+func printTransactions(newTrans []*models.Transaction,
+	pendingTrans []*models.Transaction,
+	dateCorrections []*update_service.DateCorrection,
+	columns []models.Column,
+) {
 	fmt.Println("")
 	if len(dateCorrections) > 0 {
 		fmt.Printf("Updated Transactions:\n")
@@ -396,23 +412,35 @@ func printTransactions(newTrans []*models.Transaction, pendingTrans []*models.Tr
 
 	}
 
+	categoriesLookup := categoriesIndexToName(columns)
+
 	if len(pendingTrans) > 0 {
-		formatTransactionGroup("Pending Transactions", pendingTrans)
+		formatTransactionGroup("Pending Transactions", pendingTrans, categoriesLookup)
 	}
 
 	if len(newTrans) > 0 {
-		formatTransactionGroup("New Transactions", newTrans)
+		formatTransactionGroup("New Transactions", newTrans, categoriesLookup)
 	}
 }
 
-func formatTransactionGroup(title string, trans []*models.Transaction) {
+func formatTransactionGroup(title string, trans []*models.Transaction, categoriesLookup []string) {
+	var catName string
+
 	fmt.Printf("%s:\n", title)
-	fmt.Printf("%-12s  %-8s  %-10s  %-40s\n", "Source", "Date", "Amount", "Name")
-	fmt.Printf("%-12s  %-8s  %-10s  %-40s\n", dashes(12), dashes(8), dashes(10), dashes(40))
+	fmt.Printf("%-12s  %-8s  %-10s  %-20s  %-40s\n", "Source", "Date", "Amount", "Category Name", "Name")
+	fmt.Printf("%-12s  %-8s  %-10s  %-20s  %-40s\n", dashes(12), dashes(8), dashes(10), dashes(20), dashes(40))
 	for _, t := range trans {
 		amount := getAmount(t.Source, t.Deposit, t.Withdrawal, t.CreditPurchase)
 		sAmount := formatAccounting(amount)
-		fmt.Printf("%-12s  %-8s  $%9s  %-40s\n", t.Source, t.Date, sAmount, t.Name)
+		catName = categoriesLookup[t.ColumnIndex]
+		if catName != "" {
+			if strings.Contains(t.Name, "Paycheck") {
+				catName = "Income"
+			} else {
+				catName = categoriesLookup[t.ColumnIndex]
+			}
+		}
+		fmt.Printf("%-12s  %-8s  $%9s  %-20s  %-40s\n", t.Source, t.Date, sAmount, catName, t.Name)
 	}
 	fmt.Println("")
 	return

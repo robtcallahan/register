@@ -58,13 +58,23 @@ func Test_rowBuilder_populateCells(t *testing.T) {
 	})
 	t.Run("income transaction uses salary allocation", func(t *testing.T) {
 		rb := &RowBuilder{
-			Columns:       columns,
-			IncomeSources: []config.IncomeSource{{Name: "Taylor House Paycheck", Frequency: "biweekly"}},
-			CategoriesMap: map[string]*BudgetEntry{
-				"Grocery": {Category: "Grocery", BiWeekly: 240},
+			Columns: columns,
+			IncomeSources: []config.IncomeSource{
+				{
+					Name:         "Taylor House Paycheck",
+					Frequency:    "biweekly",
+					BudgetColumn: "Bi-Weekly",
+				},
 			},
-			FirstRowToUpdate: 5,
-			ReadFormulas:     formulas,
+			CategoriesMap: map[string]*BudgetEntry{
+				"Grocery": {
+					Category: "Grocery",
+					Allocations: map[string]float64{
+						"Bi-Weekly": 240,
+					},
+				},
+			}, FirstRowToUpdate: 5,
+			ReadFormulas: formulas,
 		}
 		trans := []*models.Transaction{
 			{Source: "WellsFargo", Date: "12/07/20", Name: "Taylor House Paycheck", Deposit: 1000},
@@ -132,5 +142,91 @@ func Test_rowBuilder_makeNoteRow(t *testing.T) {
 	}
 	if got := *got.Values[3].UserEnteredValue.StringValue; got != "call bank" {
 		t.Errorf("note cell = %q, want call bank", got)
+	}
+}
+
+func Test_rowBuilder_IncomeSourceAllocations(t *testing.T) {
+	rb := &RowBuilder{
+		Columns: []models.Column{
+			{Name: "Register", ColumnIndex: 8},
+			{Name: "Cleared", ColumnIndex: 9},
+			{Name: "Delta", ColumnIndex: 10},
+			{
+				Name:        "Grocery",
+				ColumnIndex: 11,
+				Color:       models.ColorBlue,
+			},
+		},
+		IncomeSources: []config.IncomeSource{
+			{
+				Name:         "Taylor House Paycheck",
+				Frequency:    "biweekly",
+				BudgetColumn: "Bi-Weekly",
+			},
+			{
+				Name:         "Social Security",
+				Frequency:    "monthly",
+				BudgetColumn: "Social Security",
+			},
+			{
+				Name:         "Alcatel",
+				Frequency:    "monthly",
+				BudgetColumn: "Alcatel",
+			},
+			{
+				Name:         "HRB Systems",
+				Frequency:    "monthly",
+				BudgetColumn: "HRB Systems",
+			},
+		},
+		CategoriesMap: map[string]*BudgetEntry{
+			"Grocery": {
+				Category: "Grocery",
+				Allocations: map[string]float64{
+					"Bi-Weekly":       150,
+					"Social Security": 200,
+					"Alcatel":         75,
+					"HRB Systems":     25,
+				},
+			},
+		},
+		FirstRowToUpdate: 5,
+		ReadFormulas: func(rowIndex int64) ([]string, error) {
+			return []string{"=F1", "=F2", "=F3"}, nil
+		},
+	}
+
+	tests := []struct {
+		name string
+		want float64
+	}{
+		{"Taylor House Paycheck", 150},
+		{"Social Security", 200},
+		{"Alcatel", 75},
+		{"HRB Systems", 25},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			transactions := []*models.Transaction{
+				{
+					Source:  "WellsFargo",
+					Date:    "12/07/26",
+					Name:    tt.name,
+					Deposit: 1000,
+				},
+			}
+
+			rows, err := rb.populateCells(transactions)
+			if err != nil {
+				t.Fatalf("populateCells() error = %v", err)
+			}
+
+			got := *rows[0].Values[10].UserEnteredValue.NumberValue
+
+			if got != tt.want {
+				t.Errorf("allocation = %v, want %v", got, tt.want)
+			}
+		})
 	}
 }

@@ -322,8 +322,12 @@ func deleteColumn(name string) error {
 		return err
 	}
 	if hasBudget {
-		fmt.Printf("%q has a Budget row (Weekly $%.2f, Monthly $%.2f) that will be deleted with it.\n",
-			name, budgetEntry.Weekly, budgetEntry.Monthly)
+		fmt.Printf("%q has a Budget row that will be deleted with it:\n", name)
+
+		for _, column := range budgetSheet.IncomeColumns {
+			fmt.Printf("  %-20s $%.2f\n",
+				column, budgetEntry.Allocations[column])
+		}
 	}
 
 	merchants, err := q.GetMerchantsByColumn(col.ID)

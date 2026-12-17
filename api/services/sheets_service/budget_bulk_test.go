@@ -39,6 +39,11 @@ func Test_budgetService_NewBudgetSheet_Errors(t *testing.T) {
 
 func Test_budgetService_ReadBudgetSheet_Errors(t *testing.T) {
 	sheet := budgetBulkSheet()
+	sheet.IncomeColumns = []string{
+		"Weekly",
+		"Bi-Weekly",
+		"Monthly",
+	}
 	header := []any{"", "Weekly", "Bi-Weekly", "Monthly"}
 	data := [][]any{
 		{"", "Weekly", "Bi-Weekly", "Monthly"},
@@ -149,15 +154,25 @@ func Test_budgetService_PopulateBudgetEntry_Errors(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := bs.populateBudgetEntry(decoder, tt.row)
+			got, err := bs.populateBudgetEntry(
+				decoder,
+				tt.row,
+				[]string{"Weekly", "Bi-Weekly", "Monthly"},
+			)
 			if !errors.Is(err, tt.wantErr) {
 				t.Fatalf("populateBudgetEntry() error = %v, wantErr %v", err, tt.wantErr)
 			}
 			if tt.wantErr != nil {
 				return
 			}
-			if got.Category != "Grocery" || got.Weekly != 120 || got.BiWeekly != 240 || got.Monthly != 520 {
-				t.Errorf("populateBudgetEntry() = %+v, want Grocery 120/240/520", got)
+			if got.Category != "Grocery" ||
+				got.Allocations["Weekly"] != 120 ||
+				got.Allocations["Bi-Weekly"] != 240 ||
+				got.Allocations["Monthly"] != 520 {
+				t.Errorf(
+					"populateBudgetEntry() = %+v, want Grocery 120/240/520",
+					got,
+				)
 			}
 		})
 	}
@@ -185,6 +200,11 @@ func Test_budgetService_BudgetRows_ProviderError(t *testing.T) {
 
 func Test_budgetService_BudgetEntryFor_Errors(t *testing.T) {
 	sheet := budgetBulkSheet()
+	sheet.IncomeColumns = []string{
+		"Weekly",
+		"Bi-Weekly",
+		"Monthly",
+	}
 	columnA := [][]any{{"Grocery"}, {"Rent"}}
 	header := []any{"", "Weekly", "Bi-Weekly", "Monthly"}
 	row := [][]any{{"Grocery", "120", "240", "520"}}
