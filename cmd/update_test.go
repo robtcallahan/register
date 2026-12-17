@@ -349,7 +349,7 @@ func TestPrintTransactions(t *testing.T) {
 	columns := []models.Column{{ID: 11, Name: "Grocery", ColumnIndex: 11}}
 
 	out := captureStdout(t, func() {
-		printTransactions(trans, pending, corrections, columns)
+		printTransactions(trans, pending, corrections, columns, nil)
 	})
 	// printTransactions no longer prints Transaction ID / Key — each row
 	// is identified by its amount.
@@ -366,10 +366,48 @@ func TestPrintTransactions(t *testing.T) {
 
 	// Nothing to print: only the leading blank line.
 	out = captureStdout(t, func() {
-		printTransactions(nil, nil, nil, columns)
+		printTransactions(nil, nil, nil, columns, nil)
 	})
 	if out != "\n" {
 		t.Errorf("empty printTransactions output = %q, want %q", out, "\n")
+	}
+}
+
+func TestTransactionCategoryName(t *testing.T) {
+	set := models.NewColumnSet([]models.Column{
+		{Name: "Date", ColumnIndex: 3},
+		{Name: "Grocery", ColumnIndex: 11},
+		{Name: "Savings", ColumnIndex: 250},
+	})
+	sources := []cfg.IncomeSource{
+		{Name: "Taylor House Paycheck"},
+		{Name: "Social Security"},
+		{Name: "Alcatel Pension"},
+		{Name: "HRB Systems Pension"},
+	}
+	tests := []struct {
+		name  string
+		index int
+		want  string
+	}{
+		{"Shop", 11, "Grocery"},
+		{"Shop", 250, "Savings"},
+		{"Unknown", 999, ""},
+		{"Unknown", -1, ""},
+		{"Unknown", 3, ""},
+		{"Taylor House Paycheck", 0, "Income"},
+		{"Social Security", 0, "Income"},
+		{"Alcatel Pension", 11, "Income"},
+		{"HRB Systems Pension", 0, "Income"},
+		{"Paycheck Supplies", 11, "Grocery"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			trans := &models.Transaction{Name: tt.name, ColumnIndex: tt.index}
+			if got := transactionCategoryName(trans, set, sources); got != tt.want {
+				t.Errorf("transactionCategoryName() = %q, want %q", got, tt.want)
+			}
+		})
 	}
 }
 

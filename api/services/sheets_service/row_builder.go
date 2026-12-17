@@ -29,7 +29,8 @@ func (rb *RowBuilder) populateCells(transactions []*models.Transaction) ([]*shee
 	for _, trans := range transactions {
 		var cells []*sheets.CellData
 
-		bgColor := getBackgroundColor(trans, isIncomeName(trans.Name, rb.IncomeSources))
+		source, isIncome := config.FindIncomeSource(trans.Name, rb.IncomeSources)
+		bgColor := getBackgroundColor(trans, isIncome)
 		cells, err := addSourceDateNameCells(cells, trans, bgColor)
 		if err != nil {
 			return nil, err
@@ -40,11 +41,11 @@ func (rb *RowBuilder) populateCells(transactions []*models.Transaction) ([]*shee
 		if err != nil {
 			return nil, err
 		}
-		if isIncomeName(trans.Name, rb.IncomeSources) {
+		if isIncome {
 			cells = rb.addSalaryCells(
 				cells,
 				totalsFormulas,
-				incomeBudgetColumn(trans.Name, rb.IncomeSources),
+				strings.TrimSpace(source.BudgetColumn),
 			)
 		} else {
 			cells = addCategoryCells(cells, trans, rb.Columns, rb.TransNameToColName, totalsFormulas)
@@ -114,19 +115,6 @@ func (rb *RowBuilder) addSalaryCells(
 // isIncomeName reports whether a register row's display name is one of the
 // configured income sources.
 func isIncomeName(name string, sources []config.IncomeSource) bool {
-	for _, src := range sources {
-		if src.Name == name {
-			return true
-		}
-	}
-	return false
-}
-
-func incomeBudgetColumn(name string, sources []config.IncomeSource) string {
-	for _, src := range sources {
-		if src.Name == name {
-			return strings.TrimSpace(src.BudgetColumn)
-		}
-	}
-	return ""
+	_, ok := config.FindIncomeSource(name, sources)
+	return ok
 }

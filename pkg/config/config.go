@@ -81,6 +81,16 @@ type IncomeSource struct {
 	BudgetColumn string `json:"budget_column"` // necessary since changing from bi-weekly/monthly to income sources
 }
 
+// FindIncomeSource looks up a configured income source by its exact Register display name.
+func FindIncomeSource(name string, sources []IncomeSource) (IncomeSource, bool) {
+	for _, source := range sources {
+		if source.Name == name {
+			return source, true
+		}
+	}
+	return IncomeSource{}, false
+}
+
 // ReadConfig ...
 func ReadConfig(file string) (*Config, error) {
 	contents, err := os.ReadFile(file)
